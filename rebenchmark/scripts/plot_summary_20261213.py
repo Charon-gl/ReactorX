@@ -161,9 +161,9 @@ def chart_connscale(df, outdir):
     style_axis(axes[0])
 
     for rep, part in sub.groupby("rep"):
-        axes[1].scatter(part.conns, part.lat_actual_p99_us / 1000,
+        axes[1].scatter(part.conns, part.lat_planned_p99_us / 1000,
                         s=28, alpha=0.7, label=f"rep {rep}")
-    p99 = sub.groupby("conns")["lat_actual_p99_us"].median().sort_index()
+    p99 = sub.groupby("conns")["lat_planned_p99_us"].median().sort_index()
     axes[1].plot(p99.index, p99.values / 1000, color="#1f77b4",
                  marker="o", linewidth=1.2, label="median")
     axes[1].set_xscale("log")
@@ -171,8 +171,8 @@ def chart_connscale(df, outdir):
     axes[1].set_xticks(sorted(sub.conns.unique()))
     axes[1].set_xticklabels(sorted(sub.conns.unique()))
     axes[1].set_xlabel("connections")
-    axes[1].set_ylabel("actual P99 RTT (ms)")
-    axes[1].set_title("16 KiB raw-open @200K: actual P99")
+    axes[1].set_ylabel("planned P99 RTT (ms)")
+    axes[1].set_title("16 KiB raw-open @200K: planned P99")
     axes[1].legend(fontsize=7)
     style_axis(axes[1])
     save(fig, outdir, "04_connscale_200k.png")
