@@ -1,0 +1,31 @@
+{
+  "sources": {
+    "throughput_latency": "/home/charon/Code/ReactorX/rebenchmark/data/20261213_000750/throughput_latency/results.csv",
+    "connscale": "/home/charon/Code/ReactorX/rebenchmark/data/20261213_000750/connscale/results.csv",
+    "server_boundary": "/home/charon/Code/ReactorX/rebenchmark/data/20261213_120656/server_boundary/cpu_results.csv",
+    "flamegraph": "/home/charon/Code/ReactorX/rebenchmark/docs/16_flamegraph_baseline.md"
+  },
+  "throughput_latency": {
+    "rows": 158,
+    "valid": 124,
+    "invalid": 34
+  },
+  "connscale": {
+    "rows": 60,
+    "valid": 60,
+    "invalid": 0
+  },
+  "server_boundary": {
+    "rows": 27,
+    "proof_rows": 18
+  },
+  "charts": [
+    "01_validity.png",
+    "02_raw_goodput_vs_offered.png",
+    "03_raw_cpu_vs_offered.png",
+    "04_connscale_200k.png",
+    "05_server_boundary.png",
+    "06_flamegraph_hotspots.png",
+    "07_memmove_attribution.png"
+  ]
+}

@@ -1,0 +1,3 @@
+case,on_read_total,resize_append,send_operation,publish_stream
+16 KiB sync,4.48,2.25,2.81,4.69
+64 KiB sync,9.4,4.12,8.21,7.92
