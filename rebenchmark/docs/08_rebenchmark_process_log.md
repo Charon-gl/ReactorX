@@ -1100,3 +1100,86 @@ frame single 16K c500:   230.9–231.7K qps, P99 2.240–2.272 ms, client 0.747�
 rebenchmark/docs/13_formal_matrix_analysis_20261213.md
 rebenchmark/docs/14_server_bottleneck_proof.md
 ```
+
+### 15.8 火焰图基线（20261213_perf_fp，重新采集）
+
+2026-12-13 22:03–22:09，在框架和 benchmark 都使用
+`-O2 -g -fno-omit-frame-pointer` 的构建下，重新采集了默认 8 个 case；
+`raw_11b_sync_2m` 因首次采集端口冲突，于 22:53–22:54 在 19100 端口补采：
+
+```text
+raw_11b_sync_2m
+raw_11b_async_2m
+raw_16k_sync_250k
+raw_16k_async_250k
+raw_64k_sync_70k
+raw_64k_async_70k
+frame_64k_sync_d4_50k
+frame_64k_async_d4_60k
+```
+
+上一轮 `20261213_perf_baseline` 的框架库没有 `-g` /
+`-fno-omit-frame-pointer`，调用链不可用，已作废。
+
+采集结果：
+
+```text
+8 个 case 均有完整 perf/SVG；raw_11b_sync_2m 首次 Bind failed，22:53 在 19100 补采成功。
+有效吞吐点：16K sync、64K sync、frame 64K sync、frame 64K async。
+raw_11b_sync：client 5.0 核，已满核；qps_ratio 1.000，但只能作路径观察。
+raw_11b_async：client 4.997 核，已满核。
+raw_16k_async / raw_64k_async：client_limited，qps_ratio 0.795 / 0.702。
+```
+
+服务端 CPU 中位数（约 40 个 1 s 统计点）：
+
+```text
+16K sync:       278.7%
+64K sync:       299.1%
+frame 64K sync: 226.8%
+frame 64K async:345.5%
+raw_11b_sync:   281.1%（client 5.0 核满核，不能外推服务端上限）
+raw_11b_async:  393.2%（client 满核，不能外推服务端上限）
+```
+
+线程分布：
+
+```text
+sync:  main ≈0.1%，4 个 Sub 各约 25%
+async: main ≈0.1%，4 个 worker 各约 19%–21%，4 个 Sub 各约 3%–9%
+```
+
+长连接稳态下 main 仍基本不参与数据面；本轮没有 connect-churn，因此不能
+据此评价 `MainReactor` 批量分发。
+
+完整栈下最关键的修正：
+
+```text
+11B sync: on_send 56.21%，on_read 28.72%，__memmove 0.16%，
+          epoll_ctl 10.93%，entry_SYSCALL_64 85.92%
+64K sync: on_read 79.01% inclusive（上一轮误读为 51.73%）
+64K sync: __memmove 25.53% self
+          其中 send_operation 8.21%
+          其中 on_read 的 resize/append 4.12%
+          其中 publish_stream / ByteStream 生命周期附近 7.92%
+64K sync: _copy_to_iter 7.95% + _copy_from_iter 3.25% ≈ 11.2% self
+16K sync: on_read 72.97%，__memmove 11.99%，内核/用户拷贝约 10.3%
+```
+
+`__memmove` 的深层内联仍有噪声（例如 `~ByteStream -> ~basic_string` 不应
+调用 memmove），因此不能把 25.53% 全部逐字节归到某个源码复制点；但
+`send_operation` 和 `on_read` 的 `recv_buf.resize` 已经有明确上层调用点。
+
+11B sync 的形态与大包不同：`__memmove` 只有 0.16%，成本集中在
+`on_send` / `__libc_send`、`on_read` / `__libc_read`、`epoll_ctl` 和
+`entry_SYSCALL_64`。因此小包路径不是用户态拷贝瓶颈；客户端此时也已满核，
+只能用于路径观察。
+
+async 的 folded 总权重只有 perf period 的 75%–85%，部分样本没有可用栈；
+async 数据只作路径观察，不能和 sync/frame 做精确百分比比较。
+
+详细分析见：
+
+```text
+rebenchmark/docs/16_flamegraph_baseline.md
+```

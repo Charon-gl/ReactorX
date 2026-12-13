@@ -1,8 +1,10 @@
 # 火焰图采集与瓶颈定位方案
 
-> 状态：方案与脚本已准备，正式矩阵通过后执行  
-> 脚本：`rebenchmark/scripts/collect_flamegraph.py`  
-> 范围：纯 TCP raw / fixed-frame；不做上层业务  
+> 状态：重新采集完成（`20261213_perf_fp`）；8/8 case 有 perf/SVG；分析见 `docs/16_flamegraph_baseline.md`
+> 注意：`raw_11b_sync_2m` 首次因 `Bind failed` 失败，22:53 在 19100 端口补采成功；
+> 其客户端 5.0 核满核，只能作路径观察，不能外推服务端容量。
+> 脚本：`rebenchmark/scripts/collect_flamegraph.py`
+> 范围：纯 TCP raw / fixed-frame；不做上层业务
 > 目标：定位客户端/服务端 CPU 热点，为后续框架优化提供函数级证据
 
 ## 1. 目标
@@ -29,26 +31,34 @@
 
 ### 2.1 构建
 
-根目录和 rebenchmark 都必须是最新 Release：
+根目录和 rebenchmark 都必须使用带调试符号和 frame pointer 的构建。
+只给 `rx_bench_server` 加 `-g -fno-omit-frame-pointer` 不够，因为
+`libReactorX.a` 是单独编译的静态库；上一轮火焰图就是因为框架库缺少这些
+flags，导致 `TCPConnection` 调用链断裂。
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -g -fno-omit-frame-pointer"
 cmake --build build -j
-cmake -S rebenchmark -B rebenchmark/build -DCMAKE_BUILD_TYPE=Release
+
+cmake -S rebenchmark -B rebenchmark/build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -g -fno-omit-frame-pointer"
 cmake --build rebenchmark/build -j
 ```
 
-rebenchmark 的 Release flags 已包含：
+两边最终的编译 flags 都应包含：
 
 ```text
--O2 -g -DNDEBUG -fno-omit-frame-pointer
+-O2 -DNDEBUG -g -fno-omit-frame-pointer
 ```
 
 因此：
 
 - 有调试符号，火焰图能显示函数名；
 - 保留 frame pointer，默认可用 `--call-graph fp`；
-- 不需要重新加 `-g`。
+- 框架静态库和 benchmark 链接后的可执行文件都具备可解析的栈。
 
 检查：
 
