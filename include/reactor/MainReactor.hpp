@@ -4,6 +4,7 @@
 #include <memory>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 #include "core/Channel.hpp"
 #include "net/Acceptor.hpp"
 #include "core/ReactorBase.hpp"
@@ -15,6 +16,14 @@
 
 class SubReactor;
 
+// MainReactor / SubReactor 的 CPU 亲和性配置。
+// main_cpus 为空时自动从当前允许 CPU 中选取；sub_cpus 为空时同理。
+struct AffinityConfig
+{
+    std::vector<int> main_cpus;
+    std::vector<int> sub_cpus;
+};
+
 class MainReactor : public ReactorBase
 {
 private:
@@ -25,16 +34,21 @@ private:
     std::unordered_map<uint32_t, std::unique_ptr<std::thread>> sub_reactor_threads;
     sub_reactor_set sub_reactors;
     std::unordered_map<int, std::unique_ptr<Acceptor>> active_listeners;
+    AffinityConfig affinity_;
 
     
-    void add_sub_reactor(Dispatcher& dispatcher);
+    void add_sub_reactor(Dispatcher& dispatcher, uint32_t sub_index);
     void reactor_fatal_event() override; // 删除单个sub_reactor
     void reactor_close_event(uint32_t reactor_id, int err_no) override;
     bool add_listener(uint16_t port);
     void update_round_ptr();
+    void resolve_affinity(int core_num);
 
 public:        
-    explicit MainReactor(uint16_t port, int core_num, Dispatcher& dispatcher);
+    explicit MainReactor(uint16_t port, int core_num, Dispatcher& dispatcher,
+                         AffinityConfig affinity = {});
+
+    void run();
 
     void remove_listener(int fd, CloseReason reason, int err_no);
     // 轮询分发

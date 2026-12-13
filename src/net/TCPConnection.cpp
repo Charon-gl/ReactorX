@@ -47,7 +47,8 @@ void TCPConnection::on_read()
     {
         size_t n = recv_buf.size();
         recv_buf.resize(n + MAX_BUF_SIZE);
-        int res = read(fd, recv_buf.data() + n, recv_buf.capacity() - n);
+        // 不能按 capacity() 读：写入超过 size() 的字节在后续 resize() 时可能丢失。
+        int res = read(fd, recv_buf.data() + n, MAX_BUF_SIZE);
 
         if(res == 0)
         {   // 正处于processing态，关闭读监听，继续后面的流程；

@@ -1,0 +1,5 @@
+build/
+data/
+analysis/
+__pycache__/
+*.pyc

@@ -99,3 +99,7 @@ libllhttp.pc
 .vscode/
 docs/
 interview/
+
+# rebenchmark docs are part of the experiment source, unlike the root docs/
+!rebenchmark/docs/
+!rebenchmark/docs/**

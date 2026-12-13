@@ -1,21 +1,42 @@
 #include "reactor/MainReactor.hpp"
+#include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_set>
+#include <utility>
 #include <arpa/inet.h>
 #include <sys/eventfd.h>
+#include "utils/CpuAffinity.hpp"
 #include "utils/Err_Manager.hpp"
 
 
+namespace
+{
+[[noreturn]] void affinity_fatal(const std::string& message)
+{
+    std::cerr << "[MainReactor] affinity error: " << message << std::endl;
+    std::exit(1);
+}
+}
+
+
 /*-------------MainReactor--------------*/
-MainReactor::MainReactor(uint16_t port, int core_num, Dispatcher& dispatcher)
+MainReactor::MainReactor(uint16_t port, int core_num, Dispatcher& dispatcher,
+                         AffinityConfig affinity)
+    : affinity_(std::move(affinity))
 {
     sub_reactor_threads.reserve(core_num);
     sub_reactors.reserve(core_num);
     active_listeners.reserve(MAX_PER_CONNECTION);
 
+    resolve_affinity(core_num);
+
     // subreactor
     for (int i = 0; i < core_num; ++i)
     {
-        add_sub_reactor(std::ref(dispatcher));
+        add_sub_reactor(std::ref(dispatcher), static_cast<uint32_t>(i));
     }
     
     // 开一个listener
@@ -24,6 +45,78 @@ MainReactor::MainReactor(uint16_t port, int core_num, Dispatcher& dispatcher)
         exit(1);    // 初始化失败，直接终止程序
     
     round_ptr = sub_reactors.begin();
+}
+
+void MainReactor::run()
+{
+    if (!pin_current_thread(affinity_.main_cpus))
+    {
+        affinity_fatal("failed to pin main reactor thread to "
+                       + cpu_list_to_string(affinity_.main_cpus)
+                       + ": " + std::strerror(errno));
+    }
+
+    ReactorBase::run();
+}
+
+void MainReactor::resolve_affinity(int core_num)
+{
+    std::vector<int> allowed = current_allowed_cpus();
+    if (allowed.empty())
+        affinity_fatal("cannot read allowed CPU set");
+
+    std::unordered_set<int> allowed_set(allowed.begin(), allowed.end());
+
+    auto validate_cpu = [&allowed_set](int cpu)
+    {
+        if (allowed_set.find(cpu) == allowed_set.end())
+        {
+            affinity_fatal("cpu " + std::to_string(cpu)
+                           + " is outside the process allowed CPU set");
+        }
+    };
+
+    if (affinity_.main_cpus.empty())
+        affinity_.main_cpus.push_back(allowed.front());
+
+    for (int cpu : affinity_.main_cpus)
+        validate_cpu(cpu);
+
+    if (affinity_.sub_cpus.empty())
+    {
+        for (int cpu : allowed)
+        {
+            if (std::find(affinity_.main_cpus.begin(),
+                          affinity_.main_cpus.end(), cpu) != affinity_.main_cpus.end())
+                continue;
+
+            affinity_.sub_cpus.push_back(cpu);
+            if (static_cast<int>(affinity_.sub_cpus.size()) == core_num)
+                break;
+        }
+    }
+
+    if (static_cast<int>(affinity_.sub_cpus.size()) != core_num)
+    {
+        affinity_fatal("need exactly " + std::to_string(core_num)
+                       + " sub reactor CPUs, got "
+                       + std::to_string(affinity_.sub_cpus.size()));
+    }
+
+    std::unordered_set<int> used;
+    for (int cpu : affinity_.main_cpus)
+    {
+        if (!used.insert(cpu).second)
+            affinity_fatal("duplicate main cpu " + std::to_string(cpu));
+    }
+
+    for (int cpu : affinity_.sub_cpus)
+    {
+        validate_cpu(cpu);
+        if (!used.insert(cpu).second)
+            affinity_fatal("duplicate cpu " + std::to_string(cpu)
+                           + " between main and sub reactors");
+    }
 }
 
 void MainReactor::round_dispatch(int fd)
@@ -39,14 +132,21 @@ void MainReactor::update_round_ptr()
         round_ptr = sub_reactors.begin();
 }
 
-void MainReactor::add_sub_reactor(Dispatcher& dispatcher)
+void MainReactor::add_sub_reactor(Dispatcher& dispatcher, uint32_t sub_index)
 {
     uint32_t num = reactor_counter.get();
+    const int sub_cpu = affinity_.sub_cpus[sub_index];
+
     auto subreactor = std::make_unique<SubReactor>(num, dispatcher);
     subreactor->set_call_main_reactor([this](ReactorFatalEvent event) { 
         dispatch_event(event); 
     });
-    std::thread t([subreactor = subreactor.get()] { 
+    std::thread t([subreactor = subreactor.get(), sub_cpu] {
+        if (!pin_current_thread(sub_cpu))
+        {
+            affinity_fatal("failed to pin sub reactor " + std::to_string(sub_cpu)
+                           + ": " + std::strerror(errno));
+        }
         subreactor->run(); 
     });
     
