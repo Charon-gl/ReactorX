@@ -262,7 +262,9 @@ ReactorX/
 
 ## 性能
 
-[`benchmark`](https://github.com/Charon-gl/ReactorX/blob/benchmark/README.md) 分支包含完整的性能测试分析报告，涵盖：
+性能测试报告位于 [`benchmark`](https://github.com/Charon-gl/ReactorX/blob/benchmark/README.md) 和 [`rebenchmark`](https://github.com/Charon-gl/ReactorX/blob/rebenchmark/README.md) 两个分支。
+
+`benchmark` 分支包含完整的性能测试分析报告，涵盖：
 
 - **本机 & 云端双环境**：i7-13650HX / Xeon 8475B / AMD EPYC
 - **吞吐与扩展性**：sub 1→32 线性扩展，64KB 负载完美线性（100%）
@@ -271,4 +273,6 @@ ReactorX/
 - **微架构分析**：perf + 火焰图定位瓶颈到内存带宽与内核 TX 路径
 - **Echo 纯框架性能**：TCP 往返 P50 低至 14µs
 
-> 切换到 [`benchmark`](https://github.com/Charon-gl/ReactorX/tree/benchmark) 分支查看完整报告、图表与压测脚本。
+`rebenchmark` 分支记录 2026-12-13 的本机纯 TCP Echo 复测与瓶颈分析，重点覆盖 `1 MainReactor + 4 SubReactor` 下的 Sync/Async、Raw/Frame、连接数扩展、4-Sub 饱和证明和火焰图归因；报告明确区分测试配置边界与框架绝对上限。
+
+> 切换到 [`benchmark`](https://github.com/Charon-gl/ReactorX/tree/benchmark) 或 [`rebenchmark`](https://github.com/Charon-gl/ReactorX/tree/rebenchmark) 分支查看完整报告、图表与压测脚本。
